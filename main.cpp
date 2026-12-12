@@ -1,7 +1,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
-#elif unix
+#elif defined(__unix__)
 #include <X11/Xlib.h>
 #include <cstring>
 #endif
@@ -59,7 +59,7 @@ HWND getWindowByExe(std::string exeName) {
     }
     return GetWindowFromProcessID(processID);
 }
-#elif unix
+#elif defined(__unix__)
 Display *display;
 
 Window window_from_name_search(Window current, char const *needle) {
@@ -152,7 +152,7 @@ int main(int argc, char * argv[]){
     HWND gameWindow = nullptr;
     HWND menuWindow = FindWindowA("Engine", "Game Menu");
     HWND launcherWindow = FindWindowA("Engine", "Half-Life: Alyx NoVR Launcher");
-#elif unix
+#elif defined(__unix__)
     display = XOpenDisplay(NULL);
     if (!display) return 1;
     Window gameWindow = 0;
@@ -162,7 +162,7 @@ int main(int argc, char * argv[]){
     if (argc > 1) {
 #ifdef _WIN32
         gameWindow = getWindowByExe("hlvr.exe");
-#elif unix
+#elif defined(__unix__)
         gameWindow = window_from_name("Half-Life: Alyx");
 #endif
         std::string arg1 = argv[1];
@@ -170,19 +170,19 @@ int main(int argc, char * argv[]){
 #ifdef _WIN32
             SendMessage(gameWindow, WM_KEYDOWN, VK_PAUSE, 0);
             SendMessage(gameWindow, WM_KEYUP, VK_PAUSE, 0);
-#elif unix
+#elif defined(__unix__)
             // TODO: send xlib pause key input
 #endif
         } else if (arg1 == "focusgame") {
 #ifdef _WIN32
             SetForegroundWindow(gameWindow);
-#elif unix
+#elif defined(__unix__)
             XRaiseWindow(display, gameWindow);
 #endif
         } else if (arg1 == "focuslauncher") {
 #ifdef _WIN32
             SetForegroundWindow(launcherWindow);
-#elif unix
+#elif defined(__unix__)
             XRaiseWindow(display, launcherWindow);
 #endif
 
@@ -197,7 +197,7 @@ int main(int argc, char * argv[]){
 #ifdef _WIN32
         RECT rect;
         while (gameWindow == nullptr) {
-#elif unix
+#elif defined(__unix__)
         while (gameWindow == 0) {
 #endif
             if (difftime(time(0), start) > 120) {
@@ -206,7 +206,7 @@ int main(int argc, char * argv[]){
             } else {
 #ifdef _WIN32
                 gameWindow = getWindowByExe("hlvr.exe");
-#elif unix
+#elif defined(__unix__)
                 gameWindow = window_from_name("Half-Life: Alyx");
 #endif
             }
@@ -222,7 +222,7 @@ int main(int argc, char * argv[]){
             ClientToScreen(gameWindow, reinterpret_cast<POINT*>(&rect.right));
             std::cout << "geometry:" << rect.left << ":" << rect.top << ":" << (rect.right - rect.left) << ":" << (rect.bottom - rect.top) << std::endl;
             std::cout << "escape:" << GetKeyState(VK_ESCAPE) << std::endl;
-#elif unix
+#elif defined(__unix__)
         XSetTransientForHint(display, menuWindow, gameWindow);
         while (window_from_name("Half-Life: Alyx")) {
             int windowTopLeft[2];
