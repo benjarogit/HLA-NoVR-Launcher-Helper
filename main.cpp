@@ -1,8 +1,9 @@
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #include <tlhelp32.h>
-#elif unix
+#elif defined(__unix__)
 #include <X11/Xlib.h>
+#include <X11/keysym.h>
 #include <cstring>
 #endif
 
@@ -10,6 +11,11 @@
 #include <time.h>
 #include <thread>
 #include <filesystem>
+#include <chrono>
+#include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 HWND GetWindowFromProcessID(DWORD processID) {
@@ -54,7 +60,7 @@ HWND getWindowByExe(std::string exeName) {
     }
     return GetWindowFromProcessID(processID);
 }
-#elif unix
+#elif defined(__unix__)
 Display *display;
 
 Window window_from_name_search(Window current, char const *needle) {
@@ -91,6 +97,26 @@ Window window_from_name_search(Window current, char const *needle) {
     return retval;
 }
 
+// The mod binds Pause to main_menu_exec. Target the game directly so
+// opening the menu never sends keystrokes to the user's focused application.
+bool sendMenuKey(Window game) {
+    if (!game) return false;
+    XEvent event{};
+    auto& key = event.xkey;
+    key.display = display;
+    key.window = game;
+    key.root = DefaultRootWindow(display);
+    key.same_screen = True;
+    key.keycode = XKeysymToKeycode(display, XK_Pause);
+    if (!key.keycode) return false;
+    key.type = KeyPress;
+    if (!XSendEvent(display, game, False, KeyPressMask, &event)) return false;
+    key.type = KeyRelease;
+    if (!XSendEvent(display, game, False, KeyReleaseMask, &event)) return false;
+    XSync(display, False);
+    return true;
+}
+
 // frontend function: open display connection, start searching from the root window.
 Window window_from_name(char const *name) {
     Window w = window_from_name_search(XDefaultRootWindow(display), name);
@@ -98,14 +124,58 @@ Window window_from_name(char const *name) {
 }
 #endif
 
+// Update before accessing X11 so a missing display cannot break replacement.
+static int applyUpdate() {
+#ifdef _WIN32
+    const std::string app = "HLA-NoVR-Launcher.exe";
+#else
+    const std::string app = "HLA-NoVR-Launcher-Linux";
+#endif
+    const auto staged = app + ".update";
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(staged, error)) ||
+        std::filesystem::file_size(staged, error) == 0 || error) return 1;
+#ifdef _WIN32
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (MoveFileExA(staged.c_str(), app.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            STARTUPINFOA si{};
+            PROCESS_INFORMATION pi{};
+            si.cb = sizeof(si);
+            if (!CreateProcessA((".\\" + app).c_str(), nullptr, nullptr, nullptr, FALSE,
+                                0, nullptr, nullptr, &si, &pi)) return 1;
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return 0;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+#else
+    std::filesystem::permissions(staged, std::filesystem::perms::owner_exec,
+                                 std::filesystem::perm_options::add, error);
+    if (error) return 1;
+    std::filesystem::rename(staged, app, error);
+    if (error) return 1;
+    execl(("./" + app).c_str(), app.c_str(), static_cast<char *>(nullptr));
+#endif
+    return 1;
+}
+
 int main(int argc, char * argv[]){
+    if (argc == 2 && std::string(argv[1]) == "update") {
+        std::error_code error;
+        auto helper = std::filesystem::canonical(argv[0], error);
+        if (error) return 1;
+        std::filesystem::current_path(helper.parent_path(), error);
+        return error ? 1 : applyUpdate();
+    }
     time_t start = time(0);
 #ifdef _WIN32
     HWND gameWindow = nullptr;
     HWND menuWindow = FindWindowA("Engine", "Game Menu");
     HWND launcherWindow = FindWindowA("Engine", "Half-Life: Alyx NoVR Launcher");
-#elif unix
+#elif defined(__unix__)
     display = XOpenDisplay(NULL);
+    if (!display) return 1;
     Window gameWindow = 0;
     Window menuWindow = window_from_name("Game Menu");
     Window launcherWindow = window_from_name("Half-Life: Alyx NoVR Launcher");
@@ -113,7 +183,7 @@ int main(int argc, char * argv[]){
     if (argc > 1) {
 #ifdef _WIN32
         gameWindow = getWindowByExe("hlvr.exe");
-#elif unix
+#elif defined(__unix__)
         gameWindow = window_from_name("Half-Life: Alyx");
 #endif
         std::string arg1 = argv[1];
@@ -121,44 +191,22 @@ int main(int argc, char * argv[]){
 #ifdef _WIN32
             SendMessage(gameWindow, WM_KEYDOWN, VK_PAUSE, 0);
             SendMessage(gameWindow, WM_KEYUP, VK_PAUSE, 0);
-#elif unix
-            // TODO: send xlib pause key input
+#elif defined(__unix__)
+            return sendMenuKey(gameWindow) ? 0 : 1;
 #endif
         } else if (arg1 == "focusgame") {
 #ifdef _WIN32
             SetForegroundWindow(gameWindow);
-#elif unix
+#elif defined(__unix__)
             XRaiseWindow(display, gameWindow);
 #endif
         } else if (arg1 == "focuslauncher") {
 #ifdef _WIN32
             SetForegroundWindow(launcherWindow);
-#elif unix
+#elif defined(__unix__)
             XRaiseWindow(display, launcherWindow);
 #endif
-        } else if (arg1 == "update") {
-            int error = -1;
-            while (error != 0) {
-#ifdef _WIN32
-                error = remove("HLA-NoVR-Launcher.exe");
-#elif unix
-                error = remove("HLA-NoVR-Launcher-Linux");
-#endif
-            }
-#ifdef _WIN32
-            std::filesystem::rename("HLA-NoVR-Launcher.exe.update", "HLA-NoVR-Launcher.exe");
 
-            STARTUPINFO si;
-            PROCESS_INFORMATION pi;
-            ZeroMemory(&si, sizeof(si));
-            si.cb = sizeof(si);
-            ZeroMemory(&pi, sizeof(pi));
-            CreateProcess(NULL, const_cast<LPSTR>("HLA-NoVR-Launcher.exe"), NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-#elif unix
-            std::filesystem::rename("HLA-NoVR-Launcher-Linux.update", "HLA-NoVR-Launcher-Linux");
-
-            std::system("./HLA-NoVR-Launcher-Linux");
-#endif
         }
     } else {
         /*
@@ -170,7 +218,7 @@ int main(int argc, char * argv[]){
 #ifdef _WIN32
         RECT rect;
         while (gameWindow == nullptr) {
-#elif unix
+#elif defined(__unix__)
         while (gameWindow == 0) {
 #endif
             if (difftime(time(0), start) > 120) {
@@ -179,9 +227,12 @@ int main(int argc, char * argv[]){
             } else {
 #ifdef _WIN32
                 gameWindow = getWindowByExe("hlvr.exe");
-#elif unix
+#elif defined(__unix__)
                 gameWindow = window_from_name("Half-Life: Alyx");
 #endif
+            }
+            if (!gameWindow) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
         }
 #ifdef _WIN32
@@ -192,7 +243,7 @@ int main(int argc, char * argv[]){
             ClientToScreen(gameWindow, reinterpret_cast<POINT*>(&rect.right));
             std::cout << "geometry:" << rect.left << ":" << rect.top << ":" << (rect.right - rect.left) << ":" << (rect.bottom - rect.top) << std::endl;
             std::cout << "escape:" << GetKeyState(VK_ESCAPE) << std::endl;
-#elif unix
+#elif defined(__unix__)
         XSetTransientForHint(display, menuWindow, gameWindow);
         while (window_from_name("Half-Life: Alyx")) {
             int windowTopLeft[2];
