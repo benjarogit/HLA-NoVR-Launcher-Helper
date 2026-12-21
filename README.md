@@ -8,6 +8,19 @@ The helper sends Pause directly to the Alyx window on X11, waits between window 
 
 Use `main` for verified community changes. New work stays on `codex/develop` until checked. Linux v20 is a separate wrapper release. Windows testing of the combined fork is pending.
 
+## Install beside the launcher
+
+1. Build with `cmake -S . -B build` and `cmake --build build --config Release`.
+2. Run `cmake --install build --config Release --prefix stage`.
+3. Copy the file from `stage/bin` beside the launcher. Keep the installed name.
+
+| System | Launcher | Helper |
+|---|---|---|
+| Linux (X11) | `HLA-NoVR-Launcher-Linux` | `HLA-NoVR-Launcher-Helper-Linux` |
+| Windows | `HLA-NoVR-Launcher.exe` | `HLA-NoVR-Launcher-Helper.exe` |
+
+The launcher falls back to the default menu if it cannot find the helper. MinGW builds link the compiler runtime statically.
+
 [Upstream issues](https://github.com/HLANoVR/HLA-NoVR-Launcher-Helper/issues) · [Pull requests](https://github.com/HLANoVR/HLA-NoVR-Launcher-Helper/pulls) · [Workshop support and community reports](https://github.com/benjarogit/HLA-NoVR/blob/main/docs/community.md#workshop)
 
 The original instructions below refer to upstream.

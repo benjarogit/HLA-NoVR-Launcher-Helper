@@ -7,12 +7,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(HLA-NoVR-Launcher-Helper main.cpp)
 
-if(UNIX)
-target_link_libraries(HLA-NoVR-Launcher-Helper PRIVATE X11)
-endif()
-
 include(GNUInstallDirs)
-install(TARGETS HLA-NoVR-Launcher-Helper
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(UNIX)
+    target_link_libraries(HLA-NoVR-Launcher-Helper PRIVATE X11)
+    # Keep the existing build-tree name used by the X11 fixture.
+    install(PROGRAMS $<TARGET_FILE:HLA-NoVR-Launcher-Helper>
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+        RENAME HLA-NoVR-Launcher-Helper-Linux)
+else()
+    if(MINGW)
+        # Distribute a single helper without a separate MinGW runtime.
+        target_link_options(HLA-NoVR-Launcher-Helper PRIVATE -static)
+    endif()
+    install(TARGETS HLA-NoVR-Launcher-Helper
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
