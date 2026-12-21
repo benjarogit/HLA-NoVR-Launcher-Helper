@@ -27,3 +27,15 @@ jobs:
           x86_64-w64-mingw32-objdump -p "$exe" > win/imports.txt
           grep -qi 'DLL Name:.*kernel32' win/imports.txt
           if grep -Ei 'DLL Name:.*(libgcc|libstdc|libwinpthread)' win/imports.txt; then exit 1; fi
+  windows-update:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and install the helper with MSVC
+        run: |
+          cmake -S . -B build -A x64 -DCMAKE_INSTALL_BINDIR=bin -DNOVR_UPDATE_TEST=ON
+          cmake --build build --config Release --target HLA-NoVR-Launcher-Helper update-target
+          cmake --install build --config Release --prefix stage
+      - name: Check the installed helper and launcher replacement on Windows
+        run: python tests/windows-update.py stage/bin/HLA-NoVR-Launcher-Helper.exe build/Release/update-target.exe

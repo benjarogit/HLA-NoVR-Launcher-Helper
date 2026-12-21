@@ -22,3 +22,8 @@ else()
     install(TARGETS HLA-NoVR-Launcher-Helper
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
+
+option(NOVR_UPDATE_TEST "Build the private launcher update fixture" OFF)
+if(WIN32 AND NOVR_UPDATE_TEST)
+    add_executable(update-target EXCLUDE_FROM_ALL tests/update-target.cpp)
+endif()
