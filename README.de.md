@@ -24,3 +24,9 @@ Fehlt der Helper, verwendet der Launcher das Standardmenü. Bei MinGW wird die C
 [Offene Issues](https://github.com/HLANoVR/HLA-NoVR-Launcher-Helper/issues) · [Pull Requests](https://github.com/HLANoVR/HLA-NoVR-Launcher-Helper/pulls) · [Workshop und Rückmeldungen](https://github.com/benjarogit/HLA-NoVR/blob/main/docs/community.de.md#workshop)
 
 Die Downloadlinks der englischen Originalanleitung führen zum Originalprojekt.
+
+## Wenn die Aktualisierung fehlschlägt
+
+Der Helper sichert den installierten Launcher beim Austausch mit einem Hardlink mit der Endung `.rollback`. Lehnt das Betriebssystem den Start der neuen Datei ab, stellt der Helper die vorherige Datei wieder her. Einen späteren Absturz erkennt diese Prüfung nicht.
+
+Existiert bereits eine Sicherung oder unterstützt der Ordner keine Hardlinks, stoppt der automatische Austausch. Behalte die Sicherung. Beende Launcher und Helper und entpacke ein funktionierendes Paar in einen neuen Ordner mit Schreibzugriff.

@@ -15,6 +15,8 @@
 #include <string>
 #ifndef _WIN32
 #include <unistd.h>
+#include <spawn.h>
+extern char **environ;
 #endif
 
 #ifdef _WIN32
@@ -135,29 +137,55 @@ static int applyUpdate() {
     std::error_code error;
     if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(staged, error)) ||
         std::filesystem::file_size(staged, error) == 0 || error) return 1;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(app, error)) ||
+        std::filesystem::equivalent(staged, app, error) || error) return 1;
+
+#ifndef _WIN32
+    std::filesystem::permissions(staged, std::filesystem::perms::owner_exec,
+                                 std::filesystem::perm_options::add, error);
+    if (error) return 1;
+#endif
+    // Keep the installed file reachable through replacement and process creation.
+    // An existing backup may be the only working copy after an interrupted update.
+    const auto backup = app + ".rollback";
+    std::filesystem::create_hard_link(app, backup, error);
+    if (error) return 1;
+    bool replaced = false;
+    bool started = false;
 #ifdef _WIN32
     for (int attempt = 0; attempt < 100; ++attempt) {
         if (MoveFileExA(staged.c_str(), app.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            replaced = true;
             STARTUPINFOA si{};
             PROCESS_INFORMATION pi{};
             si.cb = sizeof(si);
-            if (!CreateProcessA((".\\" + app).c_str(), nullptr, nullptr, nullptr, FALSE,
-                                0, nullptr, nullptr, &si, &pi)) return 1;
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-            return 0;
+            started = CreateProcessA((".\\" + app).c_str(), nullptr, nullptr, nullptr,
+                                     FALSE, 0, nullptr, nullptr, &si, &pi) != FALSE;
+            if (started) {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 #else
-    std::filesystem::permissions(staged, std::filesystem::perms::owner_exec,
-                                 std::filesystem::perm_options::add, error);
-    if (error) return 1;
     std::filesystem::rename(staged, app, error);
-    if (error) return 1;
-    execl(("./" + app).c_str(), app.c_str(), static_cast<char *>(nullptr));
+    replaced = !error;
+    if (replaced) {
+        pid_t child;
+        std::string path = "./" + app;
+        char *args[] = {path.data(), nullptr};
+        started = posix_spawn(&child, path.c_str(), nullptr, nullptr, args, environ) == 0;
+    }
 #endif
-    return 1;
+    if (replaced && !started) {
+        std::filesystem::rename(backup, app, error);
+        if (error) std::cerr << "Restore the launcher from " << backup << std::endl;
+        return 1;
+    }
+    std::filesystem::remove(backup, error);
+    return started ? 0 : 1;
 }
 
 int main(int argc, char * argv[]){

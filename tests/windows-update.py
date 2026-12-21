@@ -36,6 +36,17 @@ def check(installed, target):
             require(app.read_bytes() == b"old", f"{case} update replaced launcher")
             require(not marker.exists(), f"{case} update started launcher")
 
+        backup = folder / (app.name + ".rollback")
+        stage.write_bytes(b"invalid executable")
+        failed = subprocess.run([helper, "update"], cwd=base, timeout=15)
+        require(failed.returncode == 1, "Invalid executable accepted")
+        require(app.read_bytes() == b"old" and not backup.exists(), "Rollback failed")
+        backup.write_bytes(b"preserve")
+        shutil.copyfile(target, stage)
+        stopped = subprocess.run([helper, "update"], cwd=base, timeout=15)
+        require(stopped.returncode == 1 and not marker.exists(), "Pending recovery ignored")
+        require(app.read_bytes() == b"old" and backup.read_bytes() == b"preserve", "Recovery overwritten")
+        backup.unlink()
         shutil.copyfile(target, stage)
         # Keep the existing file open briefly, as when Godot is still exiting.
         with app.open("rb") as old:
@@ -55,10 +66,11 @@ def check(installed, target):
             time.sleep(0.05)
         else:
             raise RuntimeError("New launcher did not start beside the helper")
+        require(not backup.exists(), "Backup left after successful launch")
         require(not stage.exists(), "Staging file left behind")
         require(app.read_bytes() == target.read_bytes(), "Launcher bytes differ")
         require(other.read_bytes() == b"untouched", "Wrong working directory")
-        print("Windows helper passed: missing, empty, locked, replaced, relaunched")
+        print("Windows helper passed: missing, empty, invalid, rollback, locked, replaced, relaunched")
 
 
 if __name__ == "__main__":

@@ -29,3 +29,9 @@ The original instructions below refer to upstream.
 
 # HLA-NoVR-Launcher-Helper
 Helper application for the Half-Life: Alyx NoVR Launcher
+
+## If a launcher update fails
+
+The helper keeps the installed executable as a hard link ending in `.rollback` while starting its replacement. If the operating system refuses to start the new file, the helper restores the previous executable. A crash after startup is outside this check.
+
+If a backup already exists, or the directory does not support hard links, automatic replacement stops. Keep the backup. Close the launcher and helper and extract a known working pair into a fresh writable folder.
